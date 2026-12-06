@@ -170,6 +170,19 @@ body {
 [data-es] { display: none; }
 .lang-es [data-en] { display: none; }
 .lang-es [data-es] { display: inline; }
+
+/* MAP VIEWER (full screen, pinch to zoom) */
+.map-viewer { position: fixed; inset: 0; z-index: 1000; background: #1f1813; display: none; flex-direction: column; }
+.map-viewer.show { display: flex; }
+.map-bar { display: flex; align-items: center; justify-content: space-between; padding: calc(.6rem + env(safe-area-inset-top)) 1rem .6rem; color: #E8E2D1; }
+.map-bar h3 { font-family: 'Cormorant', serif; font-style: italic; font-weight: 400; font-size: 1.25rem; }
+.map-bar button { background: none; border: none; color: #E8E2D1; font-size: 1.6rem; line-height: 1; padding: .2rem .4rem; cursor: pointer; }
+.map-stage { position: relative; flex: 1; overflow: hidden; touch-action: none; }
+.map-stage img { position: absolute; top: 0; left: 0; transform-origin: 0 0; max-width: none; user-select: none; -webkit-user-drag: none; will-change: transform; }
+.map-tools { display: flex; gap: .5rem; justify-content: center; align-items: center; padding: .6rem 1rem calc(.8rem + env(safe-area-inset-bottom)); }
+.map-tools button { background: rgba(232,226,209,.14); border: 1px solid rgba(232,226,209,.3); color: #E8E2D1; border-radius: 999px; min-width: 44px; height: 44px; font-family: 'Jost', sans-serif; font-size: 1.1rem; cursor: pointer; padding: 0 1rem; }
+.map-tools a { color: #E8E2D1; font-family: 'Jost', sans-serif; font-size: .8rem; margin-left: .4rem; }
+.map-hint { position: absolute; left: 50%; bottom: .8rem; transform: translateX(-50%); background: rgba(0,0,0,.55); color: #E8E2D1; font-family: 'Jost', sans-serif; font-size: .78rem; padding: .35rem .8rem; border-radius: 999px; pointer-events: none; transition: opacity .4s; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -487,14 +500,21 @@ body {
   </div>
 </div>
 
-<!-- MAP MODAL -->
-<div class="modal-overlay" id="map-modal" onclick="if(event.target===this) closeMapModal()">
-  <div class="modal-box" style="max-width:92vw;width:92vw;padding:1rem;">
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.75rem;">
-      <h3 style="margin-bottom:0;"><span data-en>Property Map</span><span data-es>Mapa de la Propiedad</span></h3>
-      <button onclick="closeMapModal()" style="background:none;border:none;color:var(--tm);font-size:1.4rem;cursor:pointer;line-height:1;padding:0;">×</button>
-    </div>
-    <img src="./WhatsApp%20Image%202026-07-17%20at%2014.54.30.jpeg" alt="Property Map" style="width:100%;height:auto;border-radius:10px;display:block;">
+<!-- MAP VIEWER (full screen, pinch to zoom) -->
+<div class="map-viewer" id="map-modal" role="dialog" aria-modal="true" aria-label="Property Map">
+  <div class="map-bar">
+    <h3><span data-en>Property Map</span><span data-es>Mapa de la Propiedad</span></h3>
+    <button onclick="closeMapModal()" aria-label="Close">×</button>
+  </div>
+  <div class="map-stage" id="map-stage">
+    <img id="map-img" src="./mapa-tierramor.jpg" alt="Tierramor property map" draggable="false">
+    <div class="map-hint" id="map-hint"><span data-en>Pinch or double tap to zoom</span><span data-es>Pellizca o toca dos veces para ampliar</span></div>
+  </div>
+  <div class="map-tools">
+    <button onclick="mapZoomBy(1/1.6)" aria-label="Zoom out">−</button>
+    <button onclick="mapReset()"><span data-en>Fit</span><span data-es>Ajustar</span></button>
+    <button onclick="mapZoomBy(1.6)" aria-label="Zoom in">+</button>
+    <a href="./mapa-tierramor.jpg" target="_blank" rel="noopener"><span data-en>Open full size</span><span data-es>Abrir tamaño completo</span></a>
   </div>
 </div>
 
@@ -551,8 +571,96 @@ function toggleLang() {
 
 function openServiceModal() { document.getElementById('service-modal').classList.add('show'); }
 function closeServiceModal() { document.getElementById('service-modal').classList.remove('show'); }
-function openMapModal() { document.getElementById('map-modal').classList.add('show'); }
-function closeMapModal() { document.getElementById('map-modal').classList.remove('show'); }
+// ── PROPERTY MAP: full screen viewer with pinch, drag, double tap and buttons ──
+const _map = { s: 1, x: 0, y: 0, min: 1, max: 8, ptrs: new Map(), start: null, lastTap: 0 };
+function openMapModal() {
+  document.getElementById('map-modal').classList.add('show');
+  document.body.style.overflow = 'hidden';
+  const img = document.getElementById('map-img');
+  if (img.complete && img.naturalWidth) mapReset(); else img.onload = mapReset;
+  const hint = document.getElementById('map-hint'); hint.style.opacity = 1;
+  setTimeout(() => { hint.style.opacity = 0; }, 2500);
+}
+function closeMapModal() {
+  document.getElementById('map-modal').classList.remove('show');
+  document.body.style.overflow = '';
+}
+function mapFitScale() {
+  const st = document.getElementById('map-stage').getBoundingClientRect();
+  const img = document.getElementById('map-img');
+  return Math.min(st.width / img.naturalWidth, st.height / img.naturalHeight);
+}
+function mapApply() {
+  const st = document.getElementById('map-stage').getBoundingClientRect();
+  const img = document.getElementById('map-img');
+  const w = img.naturalWidth * _map.s, h = img.naturalHeight * _map.s;
+  // keep the map on screen: center it when smaller than the screen, stop at the edges when bigger
+  _map.x = w <= st.width  ? (st.width - w) / 2  : Math.min(0, Math.max(st.width - w, _map.x));
+  _map.y = h <= st.height ? (st.height - h) / 2 : Math.min(0, Math.max(st.height - h, _map.y));
+  img.style.transform = `translate(${_map.x}px, ${_map.y}px) scale(${_map.s})`;
+}
+function mapReset() { _map.min = mapFitScale(); _map.max = _map.min * 8; _map.s = _map.min; mapApply(); }
+function mapZoomAt(factor, cx, cy) {
+  const ns = Math.min(_map.max, Math.max(_map.min, _map.s * factor));
+  const k = ns / _map.s;
+  _map.x = cx - (cx - _map.x) * k; _map.y = cy - (cy - _map.y) * k; _map.s = ns; mapApply();
+}
+function mapZoomBy(factor) {
+  const st = document.getElementById('map-stage').getBoundingClientRect();
+  mapZoomAt(factor, st.width / 2, st.height / 2);
+}
+(function initMapViewer() {
+  const stage = document.getElementById('map-stage');
+  const local = e => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const pinchInfo = () => {
+    const [a, b] = [..._map.ptrs.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+  };
+  stage.addEventListener('pointerdown', e => {
+    stage.setPointerCapture(e.pointerId);
+    _map.ptrs.set(e.pointerId, local(e));
+    if (_map.ptrs.size === 1) {
+      const now = Date.now(), p = local(e);
+      if (now - _map.lastTap < 300) { // double tap: zoom in, or back to fit
+        if (_map.s > _map.min * 1.05) mapReset(); else mapZoomAt(2.5, p.x, p.y);
+        _map.lastTap = 0;
+      } else _map.lastTap = now;
+      _map.start = { px: p.x, py: p.y, x: _map.x, y: _map.y };
+    } else if (_map.ptrs.size === 2) {
+      _map.start = { ...pinchInfo(), s: _map.s, x: _map.x, y: _map.y };
+    }
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!_map.ptrs.has(e.pointerId)) return;
+    _map.ptrs.set(e.pointerId, local(e));
+    if (_map.ptrs.size === 1 && _map.start && _map.start.px !== undefined) {
+      const p = local(e);
+      _map.x = _map.start.x + (p.x - _map.start.px); _map.y = _map.start.y + (p.y - _map.start.py); mapApply();
+    } else if (_map.ptrs.size === 2 && _map.start && _map.start.d) {
+      const now = pinchInfo();
+      const ns = Math.min(_map.max, Math.max(_map.min, _map.start.s * now.d / _map.start.d));
+      const k = ns / _map.start.s;
+      _map.s = ns;
+      _map.x = now.cx - (_map.start.cx - _map.start.x) * k;
+      _map.y = now.cy - (_map.start.cy - _map.start.y) * k;
+      mapApply();
+    }
+  });
+  const end = e => {
+    _map.ptrs.delete(e.pointerId);
+    if (_map.ptrs.size === 1) { // one finger left after a pinch: keep dragging from here
+      const p = [..._map.ptrs.values()][0];
+      _map.start = { px: p.x, py: p.y, x: _map.x, y: _map.y };
+    } else if (_map.ptrs.size === 0) _map.start = null;
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+  stage.addEventListener('wheel', e => { e.preventDefault(); const p = local(e); mapZoomAt(e.deltaY < 0 ? 1.15 : 1/1.15, p.x, p.y); }, { passive: false });
+  // iOS Safari: stop the whole page from zooming while the map is open
+  ['gesturestart', 'gesturechange'].forEach(t => stage.addEventListener(t, e => e.preventDefault()));
+  window.addEventListener('resize', () => { if (document.getElementById('map-modal').classList.contains('show')) mapReset(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMapModal(); });
+})();
 
 // ── API ──
 async function apiGet(action) {
@@ -738,13 +846,14 @@ function renderTours() {
   if (!_toursData.length) {
     html = `<div class="cs"><p>${lang==='es' ? 'No hay tours disponibles por ahora.' : 'No tours available right now.'}</p></div>`;
   } else {
-    _toursData.forEach(t => {
+    _toursData.filter(t => (t['ID']||'').toString().trim()).forEach(t => {
       const nombre = escapeHtml(fieldByLang(t,'Nombre'));
       html += `<div class="card">
         <h3>${nombre}</h3>
         <p>${escapeHtml(fieldByLang(t,'Descripcion'))}</p>
         <div class="meta">${t['Duracion']?('⏱ '+escapeHtml(t['Duracion'])+'  '):''}${t['Horario']?(' '+escapeHtml(t['Horario'])):''}</div>
-        <button class="btn-submit" style="margin-top:.85rem;" onclick="openTourForm('${escapeHtml((t['ID']||'')).replace(/'/g,"\\'")}','${nombre.replace(/'/g,"\\'")}')">${lang==='es'?'Reservar':'Request this tour'}</button>
+        <div class="meta">${fieldByLang(t,'Precio') ? escapeHtml(fieldByLang(t,'Precio')) : (lang==='es' ? 'Precio a consultar' : 'Price on request')}</div>
+        <button class="btn-submit" style="margin-top:.85rem;" onclick="openTourForm('${escapeHtml((t['ID']||'')).replace(/'/g,"\\'")}','${nombre.replace(/'/g,"\\'")}')">${lang==='es'?'Solicitar este tour':'Request this tour'}</button>
       </div>`;
     });
   }
