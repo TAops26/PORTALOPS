@@ -176,6 +176,9 @@ body {
 .map-viewer.show { display: flex; }
 .map-bar { display: flex; align-items: center; justify-content: space-between; padding: calc(.6rem + env(safe-area-inset-top)) 1rem .6rem; color: #E8E2D1; }
 .map-bar h3 { font-family: 'Cormorant', serif; font-style: italic; font-weight: 400; font-size: 1.25rem; }
+.map-tabs { display: flex; gap: .4rem; }
+.map-bar .map-tabs button { font-family: 'Jost', sans-serif; font-size: .85rem; padding: .45rem .9rem; border: 1px solid rgba(232,226,209,.35); border-radius: 999px; min-height: 40px; }
+.map-bar .map-tabs button.active { background: #E8E2D1; color: #1f1813; }
 .map-bar button { background: none; border: none; color: #E8E2D1; font-size: 1.6rem; line-height: 1; padding: .2rem .4rem; cursor: pointer; }
 .map-stage { position: relative; flex: 1; overflow: hidden; touch-action: none; }
 .map-stage img { position: absolute; top: 0; left: 0; transform-origin: 0 0; max-width: none; user-select: none; -webkit-user-drag: none; will-change: transform; }
@@ -230,8 +233,12 @@ body {
       <div><h3>Internet</h3><p><span data-en>WiFi networks</span><span data-es>Redes de WiFi</span></p></div>
       <span class="arr">›</span>
     </button>
-    <button class="mod-btn" onclick="openMapModal()" style="border-left-color:#8a6a52;">
+    <button class="mod-btn" onclick="openMapModal('property')" style="border-left-color:#8a6a52;">
       <div><h3><span data-en>Property Map</span><span data-es>Mapa de la Propiedad</span></h3></div>
+      <span class="arr">›</span>
+    </button>
+    <button class="mod-btn" onclick="openMapModal('casitas')" style="border-left-color:#8a6a52;">
+      <div><h3><span data-en>Casitas Map</span><span data-es>Mapa de Casitas</span></h3><p><span data-en>Casitas, kitchen, toilets and showers</span><span data-es>Casitas, cocina, baños y duchas</span></p></div>
       <span class="arr">›</span>
     </button>
     <div class="page-footer"><img src="./Tierramor_Emblem-Brown.png" alt="Tierramor"></div>
@@ -503,7 +510,10 @@ body {
 <!-- MAP VIEWER (full screen, pinch to zoom) -->
 <div class="map-viewer" id="map-modal" role="dialog" aria-modal="true" aria-label="Property Map">
   <div class="map-bar">
-    <h3><span data-en>Property Map</span><span data-es>Mapa de la Propiedad</span></h3>
+    <div class="map-tabs">
+      <button id="map-tab-property" onclick="openMapModal('property')"><span data-en>Property</span><span data-es>Propiedad</span></button>
+      <button id="map-tab-casitas" onclick="openMapModal('casitas')">Casitas</button>
+    </div>
     <button onclick="closeMapModal()" aria-label="Close">×</button>
   </div>
   <div class="map-stage" id="map-stage">
@@ -514,7 +524,7 @@ body {
     <button onclick="mapZoomBy(1/1.6)" aria-label="Zoom out">−</button>
     <button onclick="mapReset()"><span data-en>Fit</span><span data-es>Ajustar</span></button>
     <button onclick="mapZoomBy(1.6)" aria-label="Zoom in">+</button>
-    <a href="./mapa-tierramor.jpg" target="_blank" rel="noopener"><span data-en>Open full size</span><span data-es>Abrir tamaño completo</span></a>
+    <a id="map-full" href="./mapa-tierramor.jpg" target="_blank" rel="noopener"><span data-en>Open full size</span><span data-es>Abrir tamaño completo</span></a>
   </div>
 </div>
 
@@ -573,11 +583,20 @@ function openServiceModal() { document.getElementById('service-modal').classList
 function closeServiceModal() { document.getElementById('service-modal').classList.remove('show'); }
 // ── PROPERTY MAP: full screen viewer with pinch, drag, double tap and buttons ──
 const _map = { s: 1, x: 0, y: 0, min: 1, max: 8, ptrs: new Map(), start: null, lastTap: 0 };
-function openMapModal() {
+const MAPS = {
+  property: { src: './mapa-tierramor.jpg', alt: 'Tierramor property map' },
+  casitas: { src: './casitas-map.jpg', alt: 'Tierramor casitas map' }
+};
+function openMapModal(which) {
+  const m = MAPS[which] || MAPS.property;
+  Object.keys(MAPS).forEach(k => document.getElementById('map-tab-' + k).classList.toggle('active', MAPS[k] === m));
+  document.getElementById('map-full').href = m.src;
   document.getElementById('map-modal').classList.add('show');
   document.body.style.overflow = 'hidden';
   const img = document.getElementById('map-img');
-  if (img.complete && img.naturalWidth) mapReset(); else img.onload = mapReset;
+  img.alt = m.alt;
+  if (img.getAttribute('src') !== m.src) { img.onload = mapReset; img.setAttribute('src', m.src); }
+  else if (img.complete && img.naturalWidth) mapReset(); else img.onload = mapReset;
   const hint = document.getElementById('map-hint'); hint.style.opacity = 1;
   setTimeout(() => { hint.style.opacity = 0; }, 2500);
 }
